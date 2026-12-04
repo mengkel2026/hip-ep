@@ -631,8 +631,6 @@ struct MatMulConverter final : public OpConversionPattern<hip::MatmulOp> {
     // Memref mode (post-bufferization) has no SSA result to replace.
     if (op.getNumResults() != 1)
       return rewriter.notifyMatchFailure(op, "expected tensor mode");
-    if (op.getBias())
-      return rewriter.notifyMatchFailure(op, "epilogue bias not supported");
 
     auto resultType = dyn_cast<RankedTensorType>(op.getResult(0).getType());
     if (!resultType || !resultType.hasStaticShape())
@@ -8734,6 +8732,9 @@ class HipToTosaPass : public impl::ConvertHipToTosaPassBase<HipToTosaPass> {
     // fails.
     ConversionTarget conversion(*ctx);
     conversion.addLegalDialect<tosa::TosaDialect, func::FuncDialect>();
+    // The bias epilogue is a hipBLASLt-only operation and must never be
+    // claimed by the plain tosa.matmul converter.
+    conversion.addLegalOp<MatmulBiasOp>();
     // NonZero intentionally remains legal (unconverted): supported TOSA has
     // no ordered prefix scan or data-dependent result extent, while
     // hip.nonzero returns both compacted [rank, N] indices and the runtime N.

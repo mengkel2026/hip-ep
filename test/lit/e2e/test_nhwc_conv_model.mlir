@@ -6,7 +6,7 @@
 // com.microsoft.NhwcConv through the full pipeline. The NHWC -> NCHW layout
 // transpose on the activation reuses wrap_transpose. The 1x1 convolution whose
 // only reader is the channels-last transpose back is rewritten by
-// hip-fusion-transform into a biased hip.matmul, so the convolution itself is
+// hip-fusion-transform into hip.matmul_bias, so the convolution itself is
 // wrap_hipblasLtMatmulBias rather than wrap_conv.
 
 // CHECK: module attributes {

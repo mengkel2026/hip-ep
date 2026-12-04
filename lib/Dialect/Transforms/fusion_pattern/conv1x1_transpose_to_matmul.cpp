@@ -30,8 +30,8 @@
 //   After:
 //     %xs = tensor.collapse_shape %x [[0], [1], [2, 3]] : tensor<N x C x HW>
 //     %wf = tensor.collapse_shape %w [[0], [1, 2, 3]]   : tensor<M x C>
-//     %mm = hip.matmul(%ctx) ins(%xs, %wf, %b) outs(...)
-//               {transA = 1, transB = 1}                : tensor<N x HW x M>
+//     %mm = hip.matmul_bias(%ctx) ins(%xs, %wf, %b) outs(...)
+//                    {transA = 1, transB = 1}           : tensor<N x HW x M>
 //     %t  = tensor.expand_shape %mm [[0], [1, 2], [3]]  : tensor<N x H x W x M>
 //
 // With a single spatial axis there is nothing to flatten, so the input
@@ -217,18 +217,21 @@ struct Conv1x1TransposeToMatmul
                                       elemType, mmDynSizes)
             .getResult();
 
-    llvm::SmallVector<mlir::Value> mmOperands{ctx, xFlat, wFlat};
-    if (bias)
-      mmOperands.push_back(bias);
-    mmOperands.push_back(mmInit);
     // A arrives as [N, C, P] and B as [M, C]; the matmul wants [N, P, C] and
     // [C, M], and gets them by reading both operands transposed.
     llvm::SmallVector<mlir::NamedAttribute> mmAttrs{
         rewriter.getNamedAttr("transA", rewriter.getI64IntegerAttr(1)),
         rewriter.getNamedAttr("transB", rewriter.getI64IntegerAttr(1))};
-    mlir::Value mm =
-        mlir::hip::MatmulOp::create(rewriter, loc, mmOperands, mmAttrs)
-            ->getResult(0);
+    mlir::Value mm;
+    if (bias) {
+      llvm::SmallVector<mlir::Value> operands{ctx, xFlat, wFlat, bias, mmInit};
+      mm = mlir::hip::MatmulBiasOp::create(rewriter, loc, operands, mmAttrs)
+               ->getResult(0);
+    } else {
+      llvm::SmallVector<mlir::Value> operands{ctx, xFlat, wFlat, mmInit};
+      mm = mlir::hip::MatmulOp::create(rewriter, loc, operands, mmAttrs)
+               ->getResult(0);
+    }
 
     // [N, P, M] -> [N, S_0, ..., S_{d-1}, M]
     mlir::Value result = mm;

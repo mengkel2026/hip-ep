@@ -121,6 +121,26 @@ func.func @reify_dynamic_N(%ctx: !hip.context,
 
 // -----
 
+// CHECK-LABEL: func.func @reify_bias_dynamic_N
+// CHECK-SAME:   %[[B:[A-Za-z0-9_]+]]: tensor<?x4xf16>
+// CHECK-DAG:   %[[C0:.*]] = arith.constant 0 : index
+// CHECK:       %[[N:.*]] = tensor.dim %[[B]], %[[C0]] : tensor<?x4xf16>
+// CHECK:       return %[[N]]
+func.func @reify_bias_dynamic_N(%ctx: !hip.context,
+                                %a: tensor<2x4xf16>,
+                                %b: tensor<?x4xf16>,
+                                %bias: tensor<?xf16>,
+                                %c: tensor<2x?xf16>) -> index {
+  %r = hip.matmul_bias(%ctx)
+    ins(%a, %b, %bias : tensor<2x4xf16>, tensor<?x4xf16>, tensor<?xf16>)
+    outs(%c : tensor<2x?xf16>) {transB = 1 : i64} : tensor<2x?xf16>
+  %d1_idx = arith.constant 1 : index
+  %d1 = tensor.dim %r, %d1_idx : tensor<2x?xf16>
+  return %d1 : index
+}
+
+// -----
+
 // Pin the "dynamic + static>1 -> static" tightening: A's batch dim is dynamic,
 // B's is static-5; per NumPy / TF / ONNX broadcast contract A must be 1 or 5
 // at runtime. Reify therefore picks the static side, so tensor.dim of the

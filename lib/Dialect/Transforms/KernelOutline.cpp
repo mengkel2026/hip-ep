@@ -125,11 +125,9 @@ SmallVector<std::pair<Value, bool>> getInputRoots(Operation *anchor) {
 }
 
 bool isAnchorOp(Operation *op) {
-  // The rocMLIR lowering of hip.matmul has no bias operand, so a matmul with
-  // an epilogue bias stays on hipBLASLt.
-  if (auto matmul = dyn_cast<MatmulOp>(op))
-    return !matmul.getBias();
-  return isa<ConvOp, GemmOp, QuantConvOp, QuantMatmulOp>(op);
+  // MatmulBiasOp intentionally stays on hipBLASLt: rocMLIR's matmul anchor
+  // has no bias epilogue.
+  return isa<ConvOp, MatmulOp, GemmOp, QuantConvOp, QuantMatmulOp>(op);
 }
 
 bool isQuantizedAnchor(Operation *op) {

@@ -24,6 +24,7 @@ module {
 // CHECK-LABEL: llvm.func @test_matmul_rank2_b
 // CHECK-NOT: llvm.icmp
 // CHECK-NOT: llvm.select
+// CHECK-NOT: llvm.call @wrap_hipblasLtMatmulBias
 // CHECK: llvm.call @wrap_hipblasLtMatmul({{.*}}) : (!llvm.ptr, i32, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64, i64, i64, i64, i64, i64, i64, i64) -> i32
 // Verify 11 parameters:
 // - 4 pointers: state, A, B, output
@@ -83,7 +84,7 @@ module {
                               %B: memref<640x320xf16, 1>,
                               %bias: memref<640xf16, 1>,
                               %output: memref<2x4096x640xf16, 1>) {
-    hip.matmul(%ctx)
+    hip.matmul_bias(%ctx)
         ins(%A, %B, %bias : memref<2x320x4096xf16, 1>, memref<640x320xf16, 1>,
                             memref<640xf16, 1>)
         outs(%output : memref<2x4096x640xf16, 1>)

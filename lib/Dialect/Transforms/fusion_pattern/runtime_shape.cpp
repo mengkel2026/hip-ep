@@ -92,6 +92,9 @@ std::optional<Extent> stepProjection(mlir::Operation *op, int64_t outDim) {
   if (auto matmul = mlir::dyn_cast<mlir::hip::MatmulOp>(op))
     return mapMatmul(matmul.getA(), matmul.getB(), matmul.getTransA(),
                      matmul.getTransB(), resultRank);
+  if (auto matmul = mlir::dyn_cast<mlir::hip::MatmulBiasOp>(op))
+    return mapMatmul(matmul.getA(), matmul.getB(), matmul.getTransA(),
+                     matmul.getTransB(), resultRank);
   if (auto qmatmul = mlir::dyn_cast<mlir::hip::QMatMulOp>(op))
     return mapMatmul(qmatmul.getA(), qmatmul.getB(), qmatmul.getTransA(),
                      qmatmul.getTransB(), resultRank);

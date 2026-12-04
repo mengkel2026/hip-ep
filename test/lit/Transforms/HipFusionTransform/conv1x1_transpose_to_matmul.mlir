@@ -2,8 +2,8 @@
 // Licensed under the MIT License.
 
 // A 1x1 conv read through a transpose to channels-last becomes one batched
-// hip.matmul that reads both operands transposed and adds the conv's bias in
-// its epilogue. The transpose and the conv are both gone.
+// hip.matmul_bias that reads both operands transposed and adds the conv's bias
+// in its epilogue. The transpose and the conv are both gone.
 //
 // RUN: hip-mlir-opt --hip-fusion-transform --split-input-file %s | FileCheck %s
 
@@ -12,7 +12,7 @@
 // CHECK-NOT:     hip.conv
 // CHECK-DAG:     %[[XS:.*]] = tensor.collapse_shape %[[X]] {{\[}}[0], [1], [2, 3]] : tensor<2x8x4x4xf16> into tensor<2x8x16xf16>
 // CHECK-DAG:     %[[WF:.*]] = tensor.collapse_shape %[[W]] {{\[}}[0], [1, 2, 3]] : tensor<6x8x1x1xf16> into tensor<6x8xf16>
-// CHECK:         %[[MM:.*]] = hip.matmul(%[[CTX]]) ins(%[[XS]], %[[WF]], %[[B]] : tensor<2x8x16xf16>, tensor<6x8xf16>, tensor<6xf16>) outs(%{{.*}} : tensor<2x16x6xf16>) {transA = 1 : i64, transB = 1 : i64} : tensor<2x16x6xf16>
+// CHECK:         %[[MM:.*]] = hip.matmul_bias(%[[CTX]]) ins(%[[XS]], %[[WF]], %[[B]] : tensor<2x8x16xf16>, tensor<6x8xf16>, tensor<6xf16>) outs(%{{.*}} : tensor<2x16x6xf16>) {transA = 1 : i64, transB = 1 : i64} : tensor<2x16x6xf16>
 // CHECK:         %[[Y:.*]] = tensor.expand_shape %[[MM]] {{\[}}[0], [1, 2], [3]] output_shape [2, 4, 4, 6] : tensor<2x16x6xf16> into tensor<2x4x4x6xf16>
 // CHECK-NOT:     hip.transpose
 // CHECK:         return %[[Y]]
@@ -64,7 +64,7 @@ func.func @dynamic_batch_no_bias(%ctx: !hip.context,
 // CHECK-LABEL: func.func @conv1d
 // CHECK-SAME:    (%[[CTX:.*]]: !hip.context, %[[X:.*]]: tensor<2x8x5xf16>, %[[W:.*]]: tensor<6x8x1xf16>, %[[B:.*]]: tensor<6xf16>)
 // CHECK:         %[[WF:.*]] = tensor.collapse_shape %[[W]] {{\[}}[0], [1, 2]] : tensor<6x8x1xf16> into tensor<6x8xf16>
-// CHECK:         %[[MM:.*]] = hip.matmul(%[[CTX]]) ins(%[[X]], %[[WF]], %[[B]] : tensor<2x8x5xf16>, tensor<6x8xf16>, tensor<6xf16>) outs(%{{.*}} : tensor<2x5x6xf16>) {transA = 1 : i64, transB = 1 : i64} : tensor<2x5x6xf16>
+// CHECK:         %[[MM:.*]] = hip.matmul_bias(%[[CTX]]) ins(%[[X]], %[[WF]], %[[B]] : tensor<2x8x5xf16>, tensor<6x8xf16>, tensor<6xf16>) outs(%{{.*}} : tensor<2x5x6xf16>) {transA = 1 : i64, transB = 1 : i64} : tensor<2x5x6xf16>
 // CHECK-NOT:     tensor.expand_shape
 // CHECK:         return %[[MM]]
 func.func @conv1d(%ctx: !hip.context, %x: tensor<2x8x5xf16>,

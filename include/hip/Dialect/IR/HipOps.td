@@ -853,11 +853,6 @@ def Hip_MatmulOp : Hip_DpsOp_WithInfer<"matmul", "Output", [OpStateOpInterface]>
     unset they default to 0 (standard onnx.MatMul layout: A [...,M,K],
     B [...,K,N]).
 
-    Optional `bias` is a rank-1 `[N]` vector of the output's element type,
-    added to every output row (output[..., m, n] += bias[n]). It is applied in
-    the hipBLASLt epilogue, so it costs no extra pass over the output. Only
-    f16 and f32 support it.
-
     Example (2D):
     ```mlir
     hip.matmul(%ctx) ins(%A, %B : memref<128x4096xf32, 1>,
@@ -872,29 +867,19 @@ def Hip_MatmulOp : Hip_DpsOp_WithInfer<"matmul", "Output", [OpStateOpInterface]>
                      outs(%output : memref<1x128x1024xf16, 1>)
     ```
 
-    Example (3D batched, transposed operands, bias):
-    ```mlir
-    hip.matmul(%ctx) ins(%A, %B, %bias : memref<2x320x4096xf16, 1>,
-                                         memref<640x320xf16, 1>,
-                                         memref<640xf16, 1>)
-                     outs(%output : memref<2x4096x640xf16, 1>)
-                     {transA = 1 : i64, transB = 1 : i64}
-    ```
   }];
 
   let arguments = (ins
     Hip_ContextType:$ctx,
     Hip_TensorOrMemRef:$A,
     Hip_TensorOrMemRef:$B,
-    Optional<Hip_TensorOrMemRef>:$bias,
     Hip_TensorOrMemRef:$output,
     DefaultValuedAttr<I64Attr, "0">:$transA,
     DefaultValuedAttr<I64Attr, "0">:$transB
   );
 
   let assemblyFormat = [{
-    `(` $ctx `)` `ins` `(` $A `,` $B (`,` $bias^)? `:` type($A) `,` type($B)
-    (`,` type($bias)^)? `)`
+    `(` $ctx `)` `ins` `(` $A `,` $B `:` type($A) `,` type($B) `)`
     `outs` `(` $output `:` type($output) `)`
     attr-dict (`:` type($result_tensors)^)?
   }];
@@ -995,6 +980,50 @@ def Hip_MatMulNBitsOp : Hip_DpsOp_WithInfer<"matmul_nbits", "Output", [AttrSized
           "hipdnn_ep_op_state_construct_matmul_nbits", {});
     }
   }];
+}
+
+// MatmulBias reuses Matmul's shape contract and runtime state, but keeps the
+// hipBLASLt bias epilogue explicit in the IR.
+def Hip_MatmulBiasOp : Hip_DpsOp_WithInfer<"matmul_bias", "Output",
+                                            [OpStateOpInterface]> {
+  let summary = "Matrix multiplication with a rank-1 bias epilogue";
+  let description = [{
+    Performs `output = A @ B + bias`, including batched N-D operands with
+    NumPy-style batch broadcasting. `transA` and `transB` swap the trailing
+    dimensions of the corresponding operand before multiplication.
+
+    `bias` is a rank-1 `[N]` vector, where `N` is the output's last dimension.
+    Its element type must match the output and be f16 or f32.
+  }];
+
+  let arguments = (ins
+    Hip_ContextType:$ctx,
+    Hip_TensorOrMemRef:$A,
+    Hip_TensorOrMemRef:$B,
+    Hip_TensorOrMemRef:$bias,
+    Hip_TensorOrMemRef:$output,
+    DefaultValuedAttr<I64Attr, "0">:$transA,
+    DefaultValuedAttr<I64Attr, "0">:$transB
+  );
+
+  let assemblyFormat = [{
+    `(` $ctx `)` `ins` `(` $A `,` $B `,` $bias `:` type($A) `,` type($B)
+    `,` type($bias) `)`
+    `outs` `(` $output `:` type($output) `)`
+    attr-dict (`:` type($result_tensors)^)?
+  }];
+
+  let extraClassDeclaration = [{
+    ::mlir::Value generateOpStateInit(::mlir::OpBuilder &builder,
+                                      ::mlir::Location loc,
+                                      ::mlir::Value statePtr, int32_t slot) {
+      return ::mlir::hip::emitOpStateConstruct(
+          builder, loc, statePtr, slot, "hipdnn_ep_op_state_construct_matmul",
+          {});
+    }
+  }];
+
+  let hasVerifier = 1;
 }
 
 // ONNX MatMulNBits nibble order: low nibble is the first value, high nibble

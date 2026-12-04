@@ -104,6 +104,16 @@ MatmulOp::reifyResultShapes(OpBuilder &b,
 }
 
 //===----------------------------------------------------------------------===//
+// MatmulBiasOp
+//===----------------------------------------------------------------------===//
+
+LogicalResult MatmulBiasOp::reifyResultShapes(
+    OpBuilder &b, ReifiedRankedShapedTypeDims &reifiedReturnShapes) {
+  return reifyMatmulLikeShape(getOperation(), b, getA(), getB(), getTransA(),
+                              getTransB(), reifiedReturnShapes);
+}
+
+//===----------------------------------------------------------------------===//
 // QMatMulOp
 //
 //===----------------------------------------------------------------------===//
