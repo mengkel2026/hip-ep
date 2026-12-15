@@ -199,6 +199,7 @@ struct ConvParams {
   // has to split back into a row and a column of that 2-D grid.
   int32_t nBlkW;
   FastDiv rBlkW;
+  FastDiv rBlkM; // 3x3 window kernel's unswizzled row-block-fastest order
 };
 
 // The input coordinate that kernel tap (0,0,0) of an output position reads.
@@ -451,6 +452,18 @@ static inline ConvParams withWindowGrid(ConvParams pr, int64_t bm, int64_t th,
   pr.nBlkW = static_cast<int32_t>(nw);
   pr.rBlkW = makeFastDiv(nw);
   return withBlockGrid(pr, bm, nh * nw);
+}
+
+// The 3x3 window kernel walks its grid row block fastest, unswizzled: every
+// block restages its own input window, so the row blocks of one tile want to
+// be resident together and read it once. The grouped swizzle splits them,
+// because its group height is a power of two and the row block count usually
+// is not.
+static inline ConvParams withWindow3x3Grid(ConvParams pr, int64_t bm,
+                                           int64_t th, int64_t tw) {
+  pr = withWindowGrid(pr, bm, th, tw);
+  pr.rBlkM = makeFastDiv(pr.nBlkM);
+  return pr;
 }
 
 // ---------------------------------------------------------------------------
@@ -1164,8 +1177,8 @@ conv_window3x3_kernel(const __half *__restrict__ x,
   const int waveM = wave / kWavesN;
   const int waveN = wave % kWavesN;
 
-  int blkM, blkN;
-  if (!swizzledTile(pr, blkM, blkN)) return;
+  const int blkN = static_cast<int>(fastDiv(blockIdx.x, pr.rBlkM));
+  const int blkM = static_cast<int>(blockIdx.x) - blkN * pr.nBlkM;
   const int bh = static_cast<int>(fastDiv(static_cast<uint32_t>(blkN), pr.rBlkW));
   const int bw = blkN - bh * pr.nBlkW;
   const int64_t m0 = static_cast<int64_t>(blkM) * BM;
@@ -1518,9 +1531,9 @@ static void launchWindow3x3(hipStream_t stream, const void *x, const void *w,
                             const void *bias, void *y, const ConvParams &base) {
   constexpr int threads =
       (BM / kWmma) * ((IMGS * TH * TW) / (WN * kWmma)) * 32;
-  const ConvParams pr = withWindowGrid(base, BM, TH, TW);
+  const ConvParams pr = withWindow3x3Grid(base, BM, TH, TW);
   logPick("window3x3", pr);
-  dim3 grid(swizzledGridX(pr), 1u,
+  dim3 grid(static_cast<unsigned>(pr.nBlkM * pr.nBlkN), 1u,
             static_cast<unsigned>((pr.N + IMGS - 1) / IMGS));
   hipLaunchKernelGGL((conv_window3x3_kernel<BM, TH, TW, IMGS, WN>), grid,
                      dim3(threads), 0, stream,
