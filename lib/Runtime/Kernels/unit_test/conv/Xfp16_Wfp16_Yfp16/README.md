@@ -51,7 +51,8 @@ Every tier runs all categorical cases of each selected shape: bias on and off,
 plus misaligned tensors for the 3x3 window shapes. `COVERAGE` only thins the
 shape list: tier1 covers the 8x8, 8x24, 16x8, 16x16 and 8x32 tiles and one
 gate reject; tier2 adds the single-image and short maps, an odd batch with a
-ragged output-channel block, the 8x40 tile, one whole 16x16 tile, and the width,
+ragged output-channel block, the 8x40 tile, one whole 16x16 tile, 128-row 8x24
+strips, two fragment rows per wave on 8x32 with a ragged channel block, and the width,
 group and stride rejects; tier3 (default) adds model layers (SD1.5 UNet 8x8,
 sd-turbo 8x8 and 32x32, SD at 768 48x48, yolov5lu 40x40 and 80x80). A successful run
 prints one `PASS relL2=...` line per case and ends with `ALL PASS`.
