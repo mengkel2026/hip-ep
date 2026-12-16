@@ -1612,6 +1612,16 @@ static void launchWindow3x3(hipStream_t stream, const void *x, const void *w,
                      static_cast<__half *>(y), pr);
 }
 
+template <int BM, int TH, int TW, int IMGS, int WM, int WN>
+static void launchWindow3x3Pf(bool pf, hipStream_t stream, const void *x,
+                              const void *w, const void *bias, void *y,
+                              const ConvParams &pr) {
+  if (pf)
+    launchWindow3x3<BM, TH, TW, IMGS, WM, WN, true>(stream, x, w, bias, y, pr);
+  else
+    launchWindow3x3<BM, TH, TW, IMGS, WM, WN, false>(stream, x, w, bias, y, pr);
+}
+
 // Below 128 output channels a tile has a single row block, nothing shares its
 // window, and prefetch's registers cost more occupancy than they hide.
 template <int BM, int TH, int TW, int IMGS, int WN>
@@ -1734,10 +1744,20 @@ bool launchWmmaIfProfitable<__half>(hipStream_t stream, const void *x,
   // channels -- when it leaves no partial row block and still makes enough
   // blocks to keep half the device busy. One image on an 8x8 tile already
   // has as many waves as fragment columns, so it keeps one fragment row.
+  //
+  // The 8x32 strips and the 64-row 16x16 tile drop prefetch once the grid
+  // makes four blocks per CU: without its registers they go from 4 waves per
+  // SIMD to 6-10, and those blocks hide the slice latency themselves. On a
+  // 40-CU Strix Halo that took 128x128 320->320 at batch 2 and the 512x512
+  // and 1024x1024 VAE layers 1.05x-1.3x faster. The other tiles gain little
+  // or no occupancy without prefetch, and ran 1.2x-1.4x slower on such grids.
   if (window3x3Eligible(pr, x, w)) {
     const bool reuse = pr.MPerGroup >= 128;
     const auto rows128 = [&](int64_t th, int64_t tw) {
       return pr.MPerGroup % 128 == 0 && windowCovers(pr, 128, th, tw, cus / 2);
+    };
+    const auto prefetch = [&](int64_t bm, int64_t th, int64_t tw) {
+      return !windowCovers(pr, bm, th, tw, 4 * cus);
     };
     if (pr.out1 <= 8 && pr.N >= 2) {
       if (reuse)
@@ -1761,14 +1781,17 @@ bool launchWmmaIfProfitable<__half>(hipStream_t stream, const void *x,
       else if (rows128(16, 16))
         launchWindow3x3<128, 16, 16, 1, 2, 4, true>(stream, x, w, bias, y, pr);
       else
-        launchWindow3x3<64, 16, 16, 1, 2, 2, true>(stream, x, w, bias, y, pr);
+        launchWindow3x3Pf<64, 16, 16, 1, 2, 2>(prefetch(64, 16, 16), stream, x,
+                                               w, bias, y, pr);
     } else {
       if (!reuse)
         launchWindow3x3<64, 8, 32, 1, 1, 4, false>(stream, x, w, bias, y, pr);
       else if (rows128(8, 32))
-        launchWindow3x3<128, 8, 32, 1, 2, 4, true>(stream, x, w, bias, y, pr);
+        launchWindow3x3Pf<128, 8, 32, 1, 2, 4>(prefetch(128, 8, 32), stream, x,
+                                               w, bias, y, pr);
       else
-        launchWindow3x3<64, 8, 32, 1, 2, 2, true>(stream, x, w, bias, y, pr);
+        launchWindow3x3Pf<64, 8, 32, 1, 2, 2>(prefetch(64, 8, 32), stream, x,
+                                              w, bias, y, pr);
     }
     return true;
   }
