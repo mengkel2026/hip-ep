@@ -29,8 +29,10 @@ is set; there it is opt-in (see "Default flow").
 4. `hip.winograd_conv` lowers to one call, `wrap_winograd_conv`, with the
    shape, the configuration, the epilogue and a nullable residual. On its
    first call the runtime rewrites the constant filter into the kernel's store
-   (C innermost: `T = G g` as `[4, 3, K, C]`, or the raw `g` as `[3, 3, K, C]`;
-   scaled, see "Value range"),
+   (`T = G g`, 4 x 3 per (k, c), or the raw `g`, 3 x 3; scaled, see "Value
+   range"), blocked by 16 K x 16 C as `[Kp/16, Cp/16, rows * 3, 16 k, 16 c]`
+   with K and C rounded up to 16 and the padding zero, so that a work group's
+   step over one channel block reads one contiguous run,
    kept in the op state. Each call then launches the instance through
    `hip_winograd_f23_conv_f16`. Nothing is built or timed at compile time.
 
@@ -178,10 +180,9 @@ the runtime static_asserts equal to it. That memory must be mapped:
 - The HIP-to-LLVM lowering fails the compile when a conv with
   `input_guard_bytes > 0` has an input that is not a view of `hip.get_pool`.
 
-The filter store has the same kind of overrun: it is read 8 channels per b128
-load, so when C is not a multiple of 8 the last loads run past its end. The
-kernel widens the filter descriptor by `HIP_WINOGRAD_FILTER_SLACK_BYTES` (16),
-and the store ends with that many bytes, which the filter transform zeroes.
+The filter store needs no guard: it is read 8 channels per b128 load, and its
+channel padding to a multiple of 16 (zero, which the filter transform writes)
+keeps every load inside it.
 
 ## Eligibility, gate and rule
 
