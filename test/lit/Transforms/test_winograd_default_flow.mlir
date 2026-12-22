@@ -15,8 +15,8 @@
 //    resize-input is set
 // 2. configs      - assign-configs writes the 4,1,0 configuration, the shape
 //    class and the input guard
-// 3. eight_waves  - 1280 -> 1280 channels at 8x8 is gated out by rocmlir;
-//    gate=default and gate=none rewrite it, and N * C * K >= 1.5M picks 8 waves
+// 3. large_c      - 1280 -> 1280 channels at 8x8 is gated out by rocmlir;
+//    gate=default and gate=none rewrite it, and the rule still picks 4 waves
 // 4. vae_512_256  - 512 -> 512 channels at 256x256: every gate but none keeps
 //    the hip.conv
 // 5. vae_512_128  - 512 -> 512 channels at 128x128: gate=default rewrites it,
@@ -99,26 +99,26 @@ func.func @configs(%ctx: !hip.context, %x: tensor<1x48x32x32xf16>)
 // -----
 
 // Both channel counts >= 511 at a side of at most 32: rocmlir gates it out;
-// the default flow's gate and gate=none take it, and
-// N * C * K = 2 * 1280 * 1280 >= 1.5M runs 8 waves.
-// ROCMLIR-LABEL: func.func @eight_waves
+// the default flow's gate and gate=none take it, and it runs 4 waves like
+// every shape.
+// ROCMLIR-LABEL: func.func @large_c
 // ROCMLIR-NOT: hip.winograd_conv
 // ROCMLIR: hip.conv
-// DEFAULT-LABEL: func.func @eight_waves
+// DEFAULT-LABEL: func.func @large_c
 // DEFAULT-NOT: hip.winograd_conv
 // DEFAULT: hip.conv
-// DEFGATE-LABEL: func.func @eight_waves
+// DEFGATE-LABEL: func.func @large_c
 // DEFGATE-NOT: hip.conv
 // DEFGATE: hip.winograd_conv
-// MIXED-LABEL: func.func @eight_waves
+// MIXED-LABEL: func.func @large_c
 // MIXED-NOT: hip.winograd_conv
 // MIXED: hip.conv(
-// NONE-LABEL: func.func @eight_waves
+// NONE-LABEL: func.func @large_c
 // NONE-NOT: hip.conv
 // NONE: hip.winograd_conv
-// NONE-DAG: waves = 8 : i64
+// NONE-DAG: waves = 4 : i64
 // NONE: return
-func.func @eight_waves(%ctx: !hip.context, %x: tensor<2x1280x8x8xf16>)
+func.func @large_c(%ctx: !hip.context, %x: tensor<2x1280x8x8xf16>)
     -> tensor<2x1280x8x8xf16> {
   %w = hip.constant {memory_address = 4096 : i64, size = 29491200 : i64} : tensor<1280x1280x3x3xf16>
   %b = hip.constant {value = dense<0.0> : tensor<1280xf16>} : tensor<1280xf16>
