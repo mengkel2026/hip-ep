@@ -43,11 +43,10 @@ WinogradConfig pickWinogradInstance(int64_t n, int64_t c, int64_t k, int64_t h,
   // lib/Runtime/Kernels/hip/winograd/winograd_conv_nw<waves>.hip.
   (void)h;
   (void)w;
-  WinogradConfig config;
-  constexpr int64_t kEightWaveWork = 1500000;
-  if (n * c * k >= kEightWaveWork)
-    config.waves = 8;
-  return config;
+  (void)n;
+  (void)c;
+  (void)k;
+  return WinogradConfig{};
 }
 
 namespace {
