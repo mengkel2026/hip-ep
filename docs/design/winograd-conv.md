@@ -371,13 +371,12 @@ target gets a `+winograd` suffix.
 
 No switch forces an instance; the tests reach each one through the shape.
 
-- Numeric (`test/numeric/tests/test_conv_winograd.py`): N * C * K below 1.5M
-  runs `4,1,0`, at or above it `8,1,0`. A shape in the class (bias, even H and
-  W, K a multiple of 8) runs the shape-class instance, with the C16 flag when
-  C is a multiple of 16; any other shape runs the general one. A residual tail
-  runs the residual instance. One shape with more than 65535 tile groups
-  continues the launch grid in z. Each case asserts the configuration in the
-  compiled IR.
+- Numeric (`test/numeric/tests/test_conv_winograd.py`): the instance cases
+  check the final configuration in the compiled IR, including the
+  [default flow](#default-flow)'s odd-class fallback to four waves. With
+  the channels-last layout off, rocMLIR keeps the general instance for
+  those odd sides. One shape with more than 65535 tile groups continues
+  the launch grid in z.
   On the rocMLIR path, the module runs unless `HIPDNN_EP_WINOGRAD` is
   explicitly off. On the default path, it requires Winograd to be explicitly
   enabled (e.g. `HIPDNN_EP_WINOGRAD=1`) and also tests a materialized Resize
@@ -385,7 +384,9 @@ No switch forces an instance; the tests reach each one through the shape.
   conv skips when the compiled IR has
   none (a GPU without the kernels), and fails instead when the variable is
   set on or `ROCK_ARCH` names gfx1151.
-- LIT: `--hip-winograd-conv=fuse-residual=false` leaves the residual tail as
+- LIT: `test/lit/Transforms/test_winograd_default_odd.mlir` checks the NCHW
+  odd-class selection and wave fallback with both default-flow gates.
+  `--hip-winograd-conv=fuse-residual=false` leaves the residual tail as
   separate ops (`test/lit/Transforms/test_winograd_residual.mlir`); the
   lowering test writes the configuration and `shape_class` on the op
   (`test/lit/Conversion/hip-to-llvm/test_winograd_conv.mlir`).
