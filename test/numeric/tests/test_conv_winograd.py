@@ -469,40 +469,54 @@ class TestConvWinogradResizeInput:
 
 
 # No switch forces an instance: the shape picks it, and each case asserts the
-# pick from the compiled IR. The rule (pickWinogradInstance,
-# lib/Compiler/WinogradKernel.cpp) runs 4,1,0 (waves, fold_at_end,
-# full_transform) below N * C * K = 1.5M and 8,1,0 from there on; the rocMLIR gate
-# keeps C * K under 700000, so the 8-wave shapes have a batch. A residual conv
-# runs 8,1,0 only for C a multiple of 16, else 4,1,0. At run time a shape in
-# the class (bias, even H and W, K a multiple of 8) takes the shape-class
-# instance of its configuration (with the C16 flag for C a multiple of 16; the
-# only one 8,1,0 has), any other shape the general one.
+# pick from the compiled IR. selectWinogradConfig requests 4,1,0 (waves,
+# fold_at_end, full_transform) below N * C * K = 1.5M and 8,1,0 from there
+# on. Residual and odd-class instances need C divisible by 16 for 8 waves.
 def _assert_waves(config, waves):
     assert config == f"nw={waves} fe=1 ft=0", config
 
 
 class TestConvWinogradInstances:
-    # Odd sizes and C, K that are not multiples of 16 reach every edge path of
-    # each instance; the pooled input also exercises the guard bytes.
+    # With layout off, only the default flow selects the NCHW odd class.
+    # odd_waves is its expected pick, or None for even sides.
     @pytest.mark.parametrize(
-        "waves,n,in_c,out_c,h,w,pre",
+        "waves,odd_waves,n,in_c,out_c,h,w,pre",
         [
-            (4, 1, 24, 40, 17, 19, "relu"),
-            (4, 2, 64, 96, 20, 22, "add"),
-            (8, 13, 120, 1000, 17, 19, "relu"),
-            (8, 16, 200, 472, 20, 22, "add"),
+            (4, 4, 1, 24, 40, 17, 19, "relu"),
+            (4, None, 2, 64, 96, 20, 22, "add"),
+            (8, 4, 13, 120, 1000, 17, 19, "relu"),
+            (8, None, 16, 200, 472, 20, 22, "add"),
+            (8, 8, 12, 128, 1000, 17, 18, "relu"),
+            (8, 4, 25, 125, 480, 18, 17, "add"),
         ],
     )
     def test_instance(
-        self, model_runner, monkeypatch, tmp_path, waves, n, in_c, out_c, h, w, pre
+        self,
+        model_runner,
+        monkeypatch,
+        tmp_path,
+        winograd_rocmlir,
+        waves,
+        odd_waves,
+        n,
+        in_c,
+        out_c,
+        h,
+        w,
+        pre,
     ):
         model = _make_pooled_model(n, in_c, out_c, h, w, pre)
         rng = np.random.default_rng(987)
         x = rng.uniform(-1.0, 1.0, [n, in_c, h, w]).astype(np.float16)
+        attrs = {}
         actual, expected, used = _run_expecting_one_winograd(
-            model_runner, monkeypatch, tmp_path, model, x
+            model_runner, monkeypatch, tmp_path, model, x, attrs
         )
-        _assert_waves(used, waves)
+        odd = not winograd_rocmlir and odd_waves is not None
+        assert (attrs.get("odd_class") == "true") == odd, attrs
+        assert attrs.get("input_nhwc") != "true", attrs
+        assert attrs.get("output_nhwc") != "true", attrs
+        _assert_waves(used, odd_waves if odd else waves)
         compare_outputs(actual, expected, atol=2e-2, rtol=2e-2, cos_threshold=0.999)
         _check_corner_tiles(actual[0], expected[0], n, h, w)
 
@@ -667,8 +681,8 @@ class TestConvWinogradShapeClass:
 class TestConvWinogradNonFinite:
     """The epilogue's activation follows ONNX on non-finite values: ReLU of
     +inf (here an infinite bias) is +inf, ReLU of -inf is 0 and a NaN stays
-    NaN, in the shape-class instances (even H), the general ones (odd H) and
-    the residual ones."""
+    NaN, in the shape-class instances (even H), the odd-class or general
+    instances (odd H) and the residual ones."""
 
     @pytest.mark.parametrize("waves,n,c", [(4, 1, 32), (8, 47, 2000)])
     @pytest.mark.parametrize("h", [8, 9])

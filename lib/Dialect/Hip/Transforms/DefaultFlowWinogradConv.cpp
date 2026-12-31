@@ -79,7 +79,7 @@ struct DefaultFlowWinogradConvPass
           conv.getInput(), conv.getWeights(), conv.getBias(), e.residual,
           output, e.activation, e.alpha, e.scale, e.postActivation,
           e.postAlpha);
-      configureWinogradOp(wg, kDefaultEightWaveWork, /*oddClass=*/false,
+      configureWinogradOp(wg, kDefaultEightWaveWork, /*oddClass=*/true,
                           logConfigs ? &llvm::errs() : nullptr, logged);
       rewriter.replaceOp(replaced, wg->getResults());
       // The other matched ops, last to first (each one's only reader is

@@ -28,11 +28,12 @@ layouts to accept, applies its own profitability gate and rewrites the graph.
 
 Without rocMLIR, only an explicit `HIPDNN_EP_WINOGRAD=1` enables
 `hip-default-winograd-conv`. The default flow has no device query: only
-enable it on a GPU with instances, or the first launch fails. Its single
-fit was measured on gfx1151. It runs after batch-norm folding and before
-constant externalization, configures each new op and its input guard there,
-and shares the guard pass, lowering and kernels below. Resize is a separate
-producer. This path uses NCHW, not layout promotion, view reads or odd-class.
+enable it on a GPU with instances, or the first launch fails. The default
+profitability gate was measured on gfx1151. The pass runs after batch-norm
+folding and before constant externalization, configures each new op and its
+input guard there, and shares the guard pass, lowering and kernels below.
+Resize is a separate producer. This path uses NCHW without layout promotion
+or view reads.
 The default gate does not model the cost of materializing a packed, guarded
 input from a transpose, reshape or slice, so it leaves these inputs alone.
 Slice-only consumers do not disqualify a conv: this flow does not merge
@@ -45,10 +46,16 @@ when both channel counts are at least 1024 and
 sizes with `C = 1920` still use Winograd. `none` skips profitability only.
 Other values, including `rocmlir`, fail compilation before the default
 pipeline is built. The standalone pass also rejects invalid gates.
-The fit requests eight waves at `N * C * K >= 1500000`, four otherwise,
-subject to residual instance availability. `HIPDNN_EP_WINOGRAD_VERBOSE=1`
-logs distinct configurations per function. The target includes the gate
-and fit even with `none`, since the instance choice still depends on the fit.
+
+With either gate, a Winograd conv with an odd H or W, a bias, K divisible
+by 8 and no fused residual sets `odd_class = true` for the NCHW odd-class
+instance. Other odd-sided Winograd convs keep the general instance. The
+rule requests eight waves at `N * C * K >= 1500000`, four otherwise.
+Residual and odd-class instances fall back from eight to four waves when
+C is not divisible by 16. `HIPDNN_EP_WINOGRAD_VERBOSE=1` logs distinct
+configurations per function. The artifact target includes the gate and
+`fit=default-v4` even with `none`, since the instance choice still depends
+on the fit.
 
 The original fp16 3x3 filter stays in memory. On each Winograd op's first
 execution, the runtime allocates an additional linear `[4, 3, K, C]` fp16
@@ -92,7 +99,7 @@ configuration up in those tables.
 
 The kernels have one output block and no channel split. The compiled
 configurations (waves, fold_at_end, full_transform) are `4,1,0` and `8,1,0`,
-each in three kinds:
+each in four kinds:
 
 - general: any shape, any bias and activation;
 - shape class: a bias, an even H and W and K a multiple of 8 (the last K block
@@ -111,10 +118,10 @@ each in three kinds:
   The tiles of the last row or column are partial: their loads outside the
   input return 0 as in the general kernel, and their stores outside the output
   go to the buffer descriptor's out-of-range offset, which drops them, so the
-  writeback has no branch per lane. It exists for the channels-last layout
-  (below); with that layout on, a conv with a channels-first input and output
-  runs it too (`odd_class` on the op) when the arch's parameter set lists the
-  form, else the general instance.
+  writeback has no branch per lane. The default flow selects it in NCHW as
+  described above. In rocMLIR, a conv with a channels-first input and output
+  runs it only with the channels-last layout on and the form listed in the
+  arch's parameter set; otherwise it runs the general instance.
 
 The shape-class, residual and odd-class kinds each have four layouts: the
 input channels-first or channels-last (`input_nhwc`, C a multiple of 8, one

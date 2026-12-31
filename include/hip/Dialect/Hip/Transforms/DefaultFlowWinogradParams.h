@@ -12,7 +12,7 @@
 namespace mlir::hip {
 
 // Bump the fit when either the gate or the instance rule changes.
-inline constexpr char kDefaultWinogradFit[] = "default-v3";
+inline constexpr char kDefaultWinogradFit[] = "default-v4";
 inline constexpr int64_t kDefaultEightWaveWork = 1500000;
 
 inline bool isValidDefaultWinogradGate(std::string_view gate) {
